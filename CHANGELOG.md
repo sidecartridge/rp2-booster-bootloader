@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.6.0 (unreleased)
+
+### Fixes
+
+#### Downloads and catalogs
+- **Downloads work again from servers whose certificate is signed with SHA-384.** Certificate authorities are moving to these certificates. Booster could not connect to such a server over HTTPS, so app downloads and the firmware update check failed.
+
+### For developers
+- **v2.3.0 to v2.5.0 still need the update server to use a certificate that is not signed with SHA-384.** Without one they cannot download this version, so keep the RSA certificate on the update server.
+
 ## v2.5.0 (2026-11-10) - release
 
 Firmware only. A new Apps page shows the growing catalog as cartridges on shelves, any number of apps now keep their settings, and a long list of fixes makes launching apps, downloads, firmware updates and the web interface harder to break.
