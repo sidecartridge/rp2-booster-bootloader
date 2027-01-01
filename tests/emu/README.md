@@ -8,6 +8,8 @@ in the cartridge port, and checks:
 - the picture on the screen, pixel by pixel, in each screen mode the computer can start in;
 - that every key reaches Booster, held down too, and that SHIFT, the continue command and the reset work;
 - that the screen mode, the TT's speaker and `_conterm` are put back on leaving;
+- that the terminal starts again after the reset button, even if a program left a wrong address where TOS
+  1.06 and newer keep the cookie jar;
 - that the desktop comes up as it does without the cartridge.
 
 **Booster itself does not run here.** A small stand-in (`standin/`) serves the picture and answers the
@@ -16,8 +18,9 @@ terminal. EmuMD says nothing about timing or the cartridge bus either: test thos
 ## Running it
 
 It needs Python 3, CMake, a C compiler, SDL2 and libpng (macOS: `brew install cmake sdl2 libpng`), and your
-own images of TOS 1.04 (ST), 1.62 (STE), 3.06 (TT) and 4.04 (Falcon). They are found by the version inside,
-whatever their names, in a `TOS` folder beside this repository, in `$TOS_DIR` or in `--tos FOLDER`.
+own images of TOS 1.00, 1.02 and 1.04 (ST), 1.62 (STE), 3.06 (TT) and 4.04 (Falcon). They are found by the
+version inside, whatever their names, in a `TOS` folder beside this repository, in `$TOS_DIR` or in
+`--tos FOLDER`.
 
 ```sh
 tests/emu/emu_tests.py                      # everything

@@ -36,7 +36,8 @@ EMUMD_COMMIT = "6b1cde1fcdc7670de363753c6ea190bc7b13b2a5"
 EMUMD = os.path.join(CACHE, "emumd")
 
 # TOS for each machine, found by the version in its header, not by its name
-TOS_VERSIONS = {"st": 0x0104, "ste": 0x0162, "tt": 0x0306, "falcon": 0x0404}
+TOS_VERSIONS = {"st": 0x0104, "ste": 0x0162, "tt": 0x0306, "falcon": 0x0404,
+                "st-1.00": 0x0100, "st-1.02": 0x0102}
 MEMORY_MB = {"st": "1", "ste": "1", "tt": "4", "falcon": "4"}
 
 # When to look, in frames, and when to send the command, in emulated ms:
@@ -62,12 +63,15 @@ ST_LOW, ST_MEDIUM, TT_LOW = 0, 1, 7
 # YM port A, bit 6: the speaker on a TT, something else on other machines
 TT_SPEAKER_OFF = 0x40
 
+# Odd: a 68000 crashes when it reads a word there
+STALE_ADDRESS = 0x12345
+
 
 def case(machine, what="leave", monitor=None, setrez=None, vmode=None,
-         memory=None, porta=None, cold=False, known=None):
+         memory=None, porta=None, tos=None, cold=False, known=None):
     return dict(machine=machine, what=what, monitor=monitor, setrez=setrez,
                 vmode=vmode, memory=memory or MEMORY_MB[machine], porta=porta,
-                cold=cold, known=known)
+                tos=tos or machine, cold=cold, known=known)
 
 
 CASES = {
@@ -78,6 +82,11 @@ CASES = {
     "st-mono-keys": case("st", "keys", monitor="mono"),
     "st-mono-reset": case("st", "reset", monitor="mono"),
     "st-keys-port-a": case("st", "keys", porta=TT_SPEAKER_OFF),
+    # The reset button after a program left an address in $5A0, the cookie jar's
+    "st-stale-cookies": case("st", "stale", cold=True),
+    "st-stale-cookies-1.02": case("st", "stale", tos="st-1.02", cold=True),
+    "st-stale-cookies-1.00": case("st", "stale", tos="st-1.00", cold=True),
+    "ste-stale-cookies": case("ste", "stale", cold=True),
     "st-reset": case("st", "reset"),
     "st-desktop": case("st", "desktop"),
     "ste-low": case("ste"),
@@ -356,7 +365,7 @@ class Run:
     should be on the screen ("shown") and once it has been left ("left")."""
 
     STATE = ("echo STATE_%(name)s\\n\ninfo ym\nm $44c-$44d\n"
-             "m $484-$485\n"
+             "m $484-$485\nm $4f2-$4f6\nm $5a0-$5a4\n"
              "m $ff820e-$ff8212\nm $ff8266-$ff8268\n"
              "m $ff8282-$ff8290\nm $ff82a2-$ff82ae\nm $ff82c0-$ff82c4\n")
     SHOT = "screenshot %(work)s/%(name)s.png\necho DONE_%(name)s\\n\n"
@@ -389,7 +398,7 @@ class Run:
         self.write("points.ini", points.encode())
 
         command = [
-            tools["hatari"], "--tos", tools["tos"][machine], "--machine",
+            tools["hatari"], "--tos", tools["tos"][case["tos"]], "--machine",
             machine, "--memsize", case["memory"], "--harddrive", "none",
             "--md-sd", self.path("sd"), "--sound", "off",
             "--fast-boot", "off" if case["cold"] else "on",
@@ -479,10 +488,15 @@ class Run:
             port = re.search(r"^Reg \$0E : \$([0-9A-F]{2})", part, re.M)
             mode = re.search(r"^0000044C: ([0-9a-f]{2})", part, re.M)
             conterm = re.search(r"^00000484: ([0-9a-f]{2})", part, re.M)
-            if not port or not mode or not conterm:
+            cookies = re.search(r"^000005A0: ((?:[0-9a-f]{2} ){4})", part, re.M)
+            header = re.search(r"^000004F2: ((?:[0-9a-f]{2} ){4})", part, re.M)
+            if not (port and mode and conterm and cookies and header):
                 raise Failure("no machine state in the log")
             found.append(dict(
-                conterm=conterm.group(1), mode=int(mode.group(1), 16),
+                conterm=conterm.group(1),
+                cookies=int(cookies.group(1).replace(" ", ""), 16),
+                header=int(header.group(1).replace(" ", ""), 16),
+                mode=int(mode.group(1), 16),
                 port=int(port.group(1), 16),
                 video=re.findall(r"^00FF82..: (?:[0-9a-f]{2} )+", part,
                                  re.M)))
@@ -622,8 +636,40 @@ def run_keys(tools, name, case):
         run.stop()
 
 
+def run_stale(tools, name, case):
+    """The reset button, after a program left wrong addresses in $5A0 and in
+    $4F2, where the terminal finds TOS's version."""
+    machine = case["machine"]
+    run = Run(tools, name, case, {}, None)
+    run.write("program.ini", b"w l $5a0 $%x\nw l $4f2 $%x\n" % (
+        STALE_ADDRESS, STALE_ADDRESS))
+    try:
+        run.wait_for(lambda log: "DONE_shown" in log, "no screen")
+        check_shown(run, tools, machine)
+        run.send("hatari-event keydown 0x2a")  # SHIFT: go on to the desktop
+        time.sleep(2)
+        run.send("hatari-event keyup 0x2a")
+        time.sleep(10)
+        run.send("hatari-debug parse %s" % run.path("program.ini"))
+        run.send("hatari-shortcut warmreset")
+        run.wait_for(lambda log: len(run.states("start")) == 2,
+                     "the terminal did not start after the reset")
+        time.sleep(3)
+        run.send("hatari-debug parse %s" % run.path("left.ini"))
+        run.wait_for(lambda log: "DONE_left" in log, "no screen after reset")
+        run.check_alive()
+        before, after = run.states("start")
+        if after["header"] != before["header"]:
+            raise Failure("TOS did not put its header's address back in $4F2")
+        if (after["cookies"] == STALE_ADDRESS) != (machine == "st"):
+            raise Failure("$5A0 is $%x after the reset" % after["cookies"])
+        check_picture(run.path("left.png"), tools["rows"])
+    finally:
+        run.stop()
+
+
 RUNNERS = {"leave": run_leave, "desktop": run_desktop, "reset": run_reset,
-           "keys": run_keys}
+           "keys": run_keys, "stale": run_stale}
 
 
 def main():
@@ -650,7 +696,7 @@ def main():
         return 0 if args.list else 1
     terminal = read_terminal(args.image)
     tos = find_tos(args.tos)
-    missing = sorted({CASES[name]["machine"] for name in names} - set(tos))
+    missing = sorted({CASES[name]["tos"] for name in names} - set(tos))
     if missing:
         sys.exit("No TOS in %s for: %s" % (args.tos, ", ".join(
             "%s (%x.%02x)" % (machine, TOS_VERSIONS[machine] >> 8,
