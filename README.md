@@ -171,7 +171,7 @@ The combined UF2 is written to `dist/`. If you pass any third argument, the root
 
 ### Testing on emulated computers
 
-The Atari ST terminal is tested on an emulated ST, STE, TT and Falcon with [EmuMD](https://github.com/neilrackett/emumd), by [Neil Rackett](https://neilrackett.com/atarist), which runs it in his fork of Hatari. See [tests/emu/README.md](tests/emu/README.md).
+The Atari ST terminal is tested on an emulated ST, STE, TT and Falcon with [EmuMD](https://github.com/neilrackett/emumd), by [Neil Rackett](https://neilrackett.com/atarist), which runs it in EmuMD's fork of Hatari. See [tests/emu/README.md](tests/emu/README.md).
 
 ## Downloading the Project
 
