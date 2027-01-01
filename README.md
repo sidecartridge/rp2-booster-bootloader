@@ -169,6 +169,10 @@ Common root builds:
 
 The combined UF2 is written to `dist/`. If you pass any third argument, the root build also creates the full-image artifacts (`*-full.uf2`, `upgrade.bin`, and `SIDECARTVERSION`).
 
+### Testing on emulated computers
+
+The Atari ST terminal is tested on an emulated ST, STE, TT and Falcon with [EmuMD](https://github.com/neilrackett/emumd), by [Neil Rackett](https://neilrackett.com/atarist), which runs it in his fork of Hatari. See [tests/emu/README.md](tests/emu/README.md).
+
 ## Downloading the Project
 
 Firmware artifacts are published in the [GitHub Releases section](https://github.com/sidecartridge/rp2-booster-bootloader/releases). If you build locally, use the files generated in `dist/`.

@@ -78,7 +78,7 @@ make -C tests/host known-bugs   # each bug_*.c shows a defect not fixed yet, and
 
 Each `tests/host/test_*.c` names the firmware sources it compiles on its first line (`// units: booster/src/x.c`), with `tests/host/shim/` standing in for the few SDK headers they include. Logic that needs testing goes in an SDK-free unit like those, not in a file that pulls in lwIP or cyw43. When a fix makes a `bug_*.c` pass, rename it to `test_*.c` in the same change. The framework is md-rom-emulator's (`tests/host` at `3cd573d`).
 
-`tests/emu/emu_tests.py` runs the ST's terminal program on an emulated ST, STE, TT and Falcon, with EmuMD. Run it after any change in `term/atarist/` and before a release; it needs Atari's TOS images, so CI doesn't. See `tests/emu/README.md`.
+`tests/emu/emu_tests.py` runs the ST's terminal program on an emulated ST, STE, TT and Falcon, with Neil Rackett's EmuMD. Run it after any change in `term/atarist/` and before a release; it needs Atari's TOS images, so CI doesn't. See `tests/emu/README.md`.
 
 The host tests do not replace the hardware: "done" still means a clean root build plus on-device verification (see AGENTS.md §"What 'done' looks like"). CI parity is what PR builds run:
 

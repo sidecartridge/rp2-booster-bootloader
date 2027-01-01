@@ -1,6 +1,7 @@
 # The ST's terminal program on an emulated ST, STE, TT and Falcon
 
-`emu_tests.py` starts each computer in [EmuMD](https://github.com/neilrackett/emumd)'s Hatari with the
+`emu_tests.py` uses [EmuMD](https://github.com/neilrackett/emumd), by
+[Neil Rackett](https://neilrackett.com/atarist). It starts each computer in his fork of Hatari, with the
 terminal program that Booster ships (`booster/src/include/term_firmware.h`, built from `term/atarist/`)
 in the cartridge port, and checks:
 
