@@ -68,6 +68,7 @@ CMD_BOOT_GEM		equ 2		; Boot GEM command
 CMD_TERMINAL		equ 3		; Terminal command
 
 _conterm			equ $484	; Conterm device number
+_sysbase			equ $4f2	; Pointer to TOS's header
 
 
 ; Constants needed for the commands
@@ -278,8 +279,8 @@ start_rom_code:
 	move.l d0, a6				; Save the screen memory address in A6
 
 ; d7 keeps what leave_terminal puts back, in its high word: send_sync counts in
-; the low one. The TOS calls keep it whole, but send_write_sync does not: save d7
-; around it.
+; the low one. a4 and a5 keep the resolution to go back to, and a6 the screen. The
+; TOS calls keep them whole, but send_write_sync does not: save d7 and a4 around it.
 
 ; Enable bconin to return shift key status. With this bit set, programs get the
 ; shift keys' state with every key, so the setting goes back at the end.
@@ -483,7 +484,13 @@ boot_gem:
 
 ; Look a cookie up in the jar. d1 is its name. Return its value in d0, or 0
 ; when there is no jar or no such cookie. Clobbers a0.
+; TOS has a jar since 1.06. Older versions never clear its pointer, so after a
+; reset it can be one that a program left behind.
 find_cookie:
+	moveq #0, d0
+	move.l _sysbase.w, a0
+	cmp.w #$0106, 2(a0)			; The version of TOS
+	blo.s .cookie_done
 	move.l _p_cookies.w, d0
 	beq.s .cookie_done			; No cookie jar
 	move.l d0, a0
@@ -507,9 +514,11 @@ find_cookie:
 end_rom_code:
 	even
 
-; Leave the computer as TOS had it. A subroutine, for any way out. Call it from the
-; cartridge: the copy under the screen jumps here first (jmp, as it is too far for
-; bsr), because the change of resolution could write over that copy.
+; Leave the computer as TOS had it. A subroutine, for any way out: call it once, as
+; it changes d7, and expect d0-d2 and a0-a2 changed too. Call it from the cartridge:
+; the copy under the screen jumps here first (jmp, never bsr: the distance is not the
+; same in the copy), because the change of resolution could write over that copy.
+; Not before the start has filled a4, a5 and d7, up to the first picture.
 leave_terminal:
 	speaker_restore
 	lsr.w #8, d7
