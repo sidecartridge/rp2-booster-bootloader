@@ -435,6 +435,9 @@ start_rom_code:
 	moveq #(COLS_HIGH -1), d1	; Set the number of columns to copy - 1
 .copy_col_tt_high:
 	move.w (a0)+, d2			; Two bytes, the left one in the low half
+	ifne DISPLAY_BYPASS_FRAMEBUFFER == 0
+	rol.w #8, d2				; The framebuffer has it in the high one
+	endif
 	bsr .draw_byte_tt_high
 	lsr.w #8, d2				; The right one
 	bsr .draw_byte_tt_high
