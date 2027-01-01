@@ -30,6 +30,9 @@ SCREEN_SIZE			equ (-4096)	; Use the memory before the screen memory to store the
 COLS_HIGH			equ 20		; 16 bit columns in the ST
 ROWS_HIGH			equ 200		; 200 rows in the ST
 BYTES_ROW_HIGH		equ 80		; 80 bytes per row in the ST
+ROWS_TT_HIGH		equ 960		; 960 rows in TT high
+BYTES_ROW_TT_HIGH	equ 160		; 160 bytes per row in TT high
+TOP_TT_HIGH			equ (80 * BYTES_ROW_TT_HIGH)	; Lines above the picture in TT high
 PRE_RESET_WAIT		equ $FFFFF
 TRANSTABLE			equ $FA1000	; Translation table for high resolution
 
@@ -61,6 +64,7 @@ CMD_BOOT_GEM		equ 2		; Boot GEM command
 CMD_TERMINAL		equ 3		; Terminal command
 
 _conterm			equ $484	; Conterm device number
+_sshiftmd			equ $44c	; The current resolution, as in Getrez
 
 
 ; Constants needed for the commands
@@ -323,8 +327,8 @@ start_rom_code:
 	beq .print_loop_high		; If it is, print the message in high resolution
 	tst.w d0					; ST low is drawn as it is
 	beq.s .print_loop_low
-	cmp.w #REZ_TT_HIGH, d0		; TT high is left alone: its mono monitor cannot show ST low
-	beq.s .print_loop_low
+	cmp.w #REZ_TT_HIGH, d0		; TT high stays: its mono monitor cannot show ST low
+	beq .start_tt_high
 
 ; Any other resolution (ST medium, TT medium, TT low, a Falcon mode) is
 ; switched to ST low. a4 and a5 survive the TOS calls and nothing here uses them.
@@ -395,10 +399,62 @@ start_rom_code:
 	dbf d0, .copy_screen_row_high   ; Loop until all the message is copied
 
 ; Check the different commands and the keyboard
+.check_high:
 	check_commands
 
+	cmp.b #REZ_TT_HIGH, _sshiftmd.w
+	beq .print_loop_tt_high
 	bra .print_loop_high		; Continue printing the message
 	
+; TT high, 1280x960 in one plane: each pixel is drawn 4x4, which takes 1280x800,
+; with 80 empty lines above and below. The translation table doubles the pixels
+; of a byte; looking both halves of the result up again makes them four.
+.start_tt_high:
+	move.l a6, a0				; Clear the screen: TOS has its logo at the top
+	move.w #((ROWS_TT_HIGH * BYTES_ROW_TT_HIGH / 4) -1), d0
+.clear_tt_high:
+	clr.l (a0)+
+	dbf d0, .clear_tt_high
+
+.print_loop_tt_high:
+	vsync_wait
+
+	lea TOP_TT_HIGH(a6), a1		; First line of the picture on the screen
+	move.l #FRAMEBUFFER_ADDR, a0	; Set the cartridge ROM address in a0
+	move.l #TRANSTABLE, a3		; Set the translation table in a3
+	move.w #(ROWS_HIGH -1), d0	; Set the number of rows to copy - 1
+.copy_row_tt_high:
+	moveq #(COLS_HIGH -1), d1	; Set the number of columns to copy - 1
+.copy_col_tt_high:
+	move.w (a0)+, d2			; Two bytes, the left one in the low half
+	bsr .draw_byte_tt_high
+	lsr.w #8, d2				; The right one
+	bsr .draw_byte_tt_high
+	dbf d1, .copy_col_tt_high
+	lea (3 * BYTES_ROW_TT_HIGH)(a1), a1	; Three lines are already drawn
+	dbf d0, .copy_row_tt_high
+	bra .check_high				; The rest is as in ST high
+
+; Draw the low byte of d2, 32x4 pixels, at a1, and move a1 to its right
+.draw_byte_tt_high:
+	moveq #0, d3
+	move.b d2, d3
+	add.w d3, d3
+	move.w (a3, d3.w), d3		; 16 pixels
+	moveq #0, d4
+	move.b d3, d4				; The right 8
+	lsr.w #8, d3				; The left 8
+	add.w d3, d3
+	add.w d4, d4
+	move.w (a3, d3.w), d5
+	swap d5
+	move.w (a3, d4.w), d5		; 32 pixels
+	move.l d5, (3 * BYTES_ROW_TT_HIGH)(a1)
+	move.l d5, (2 * BYTES_ROW_TT_HIGH)(a1)
+	move.l d5, BYTES_ROW_TT_HIGH(a1)
+	move.l d5, (a1)+
+	rts
+
 .reset:
 	speaker_restore				; The TT speaker back before the reset too
     move.l #PRE_RESET_WAIT, d6
