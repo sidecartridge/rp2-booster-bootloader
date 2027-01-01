@@ -45,6 +45,10 @@ REZ_ST_HIGH			equ 2
 REZ_FALCON			equ 3		; A Falcon mode that is not ST compatible (see below)
 REZ_TT_HIGH			equ 6		; Mono monitor: it cannot show ST low
 
+; If 1, draw the screen for a TT's large mono monitor too. 0 saves about 120 bytes
+; and leaves it unreadable there.
+DRAW_TT_HIGH		equ 1
+
 ; A TT's internal speaker is switched off while the screen is shown, and put
 ; back as TOS had it when the boot continues. Setting bit 6 of the YM's I/O
 ; port A switches it off; TOS leaves the bit clear, with the speaker on.
@@ -64,7 +68,6 @@ CMD_BOOT_GEM		equ 2		; Boot GEM command
 CMD_TERMINAL		equ 3		; Terminal command
 
 _conterm			equ $484	; Conterm device number
-_sshiftmd			equ $44c	; The current resolution, as in Getrez
 
 
 ; Constants needed for the commands
@@ -165,14 +168,11 @@ port_a_or			macro
 					addq.l #4,sp
 					endm
 
-; Switch a TT's speaker back on if TOS had it on. D7 holds port A as TOS left
-; it, or -1 when this is not a TT.
+; Switch a TT's speaker back on if TOS had it on. Leaves d7's two words swapped.
 speaker_restore		macro
-					swap d7						; Back from the high word
-					tst.w d7
-					bmi.s .\@done				; Not a TT
+					swap d7
 					btst #6, d7
-					bne.s .\@done				; TOS had it off
+					bne.s .\@done				; TOS had it off, or this is not a TT
 					port_a_and #~YM_TT_SPEAKER_OFF&$FF
 .\@done:
 					endm
@@ -277,27 +277,28 @@ start_rom_code:
 ; We assume the screen memory address is in D0 after the get_screen_base call
 	move.l d0, a6				; Save the screen memory address in A6
 
-; Enable bconin to return shift key status. The setting as TOS left it stays on
-; the stack until leave_terminal: with the bit set, programs get the shift keys'
-; state with every key.
-	move.b _conterm.w, -(sp)
+; d7 keeps what leave_terminal puts back, in its high word: send_sync counts in
+; the low one. The TOS calls keep it whole, but send_write_sync does not: save d7
+; around it.
+
+; Enable bconin to return shift key status. With this bit set, programs get the
+; shift keys' state with every key, so the setting goes back at the end.
+	move.b _conterm.w, d7		; High byte: the setting as TOS left it
+	lsl.w #8, d7
 	or.b #%1000, _conterm.w
 
-; On a TT, switch the internal speaker off. d7 keeps port A as TOS left it,
-; to put the speaker back when the boot continues, or -1 when this is not
-; a TT. d7 survives the TOS calls, and send_sync saves it.
-	moveq #-1, d7
+; On a TT, switch the internal speaker off.
+	move.b #YM_TT_SPEAKER_OFF, d7	; Low byte: port A. Not a TT: nothing to switch on
 	move.l #'_MCH', d1
 	bsr find_cookie
 	swap d0
 	cmp.w #MCH_TT, d0
 	bne.s .speaker_done
 	read_ym #YM_PORT_A
-	moveq #0, d7
 	move.b d0, d7				; Port A as TOS left it
 	port_a_or #YM_TT_SPEAKER_OFF
 .speaker_done:
-	swap d7						; In the high word: send_sync counts in the low one
+	swap d7
 
 ; Get the resolution of the screen
 	get_rez
@@ -328,7 +329,11 @@ start_rom_code:
 	tst.w d0					; ST low is drawn as it is
 	beq.s .print_loop_low
 	cmp.w #REZ_TT_HIGH, d0		; TT high stays: its mono monitor cannot show ST low
+	ifne DRAW_TT_HIGH == 1
 	beq .start_tt_high
+	else
+	beq .print_loop_high
+	endif
 
 ; Any other resolution (ST medium, TT medium, TT low, a Falcon mode) is
 ; switched to ST low. a4 and a5 survive the TOS calls and nothing here uses them.
@@ -353,11 +358,7 @@ start_rom_code:
 	move.l d2, (a0)+			; Copy the word to the screen memory
 	move.l d2, (a0)+			; Copy the word to the screen memory
 	dbf d0, .copy_screen_low    ; Loop until all the message is copied
-
-; Check the different commands and the keyboard
-	check_commands
-
-	bra .print_loop_low		; Continue printing the message
+	bra .check
 
 .print_loop_high:
 	vsync_wait
@@ -398,14 +399,20 @@ start_rom_code:
 
 	dbf d0, .copy_screen_row_high   ; Loop until all the message is copied
 
-; Check the different commands and the keyboard
-.check_high:
+; Check the different commands and the keyboard, whatever the resolution
+.check:
 	check_commands
 
-	cmp.b #REZ_TT_HIGH, _sshiftmd.w
+	get_rez						; Continue printing the message
+	tst.w d0
+	beq .print_loop_low
+	ifne DRAW_TT_HIGH == 1
+	cmp.w #REZ_TT_HIGH, d0
 	beq .print_loop_tt_high
-	bra .print_loop_high		; Continue printing the message
-	
+	endif
+	bra .print_loop_high
+
+	ifne DRAW_TT_HIGH == 1
 ; TT high, 1280x960 in one plane: each pixel is drawn 4x4, which takes 1280x800,
 ; with 80 empty lines above and below. The translation table doubles the pixels
 ; of a byte; looking both halves of the result up again makes them four.
@@ -433,7 +440,7 @@ start_rom_code:
 	dbf d1, .copy_col_tt_high
 	lea (3 * BYTES_ROW_TT_HIGH)(a1), a1	; Three lines are already drawn
 	dbf d0, .copy_row_tt_high
-	bra .check_high				; The rest is as in ST high
+	bra .check
 
 ; Draw the low byte of d2, 32x4 pixels, at a1, and move a1 to its right
 .draw_byte_tt_high:
@@ -454,6 +461,7 @@ start_rom_code:
 	move.l d5, BYTES_ROW_TT_HIGH(a1)
 	move.l d5, (a1)+
 	rts
+	endif
 
 .reset:
 	speaker_restore				; The TT speaker back before the reset too
@@ -470,8 +478,7 @@ start_rom_code:
 	nop
 
 boot_gem:
-	; If we get here, continue loading GEM. From the cartridge: this copy is right
-	; under the screen, and the change of resolution could write over it
+	; If we get here, continue loading GEM: leave_terminal returns to TOS
 	jmp leave_terminal
 
 ; Look a cookie up in the jar. d1 is its name. Return its value in d0, or 0
@@ -500,10 +507,13 @@ find_cookie:
 end_rom_code:
 	even
 
-; Leave the machine as TOS had it and go on with the boot. Runs in the cartridge.
+; Leave the computer as TOS had it. A subroutine, for any way out. Call it from the
+; cartridge: the copy under the screen jumps here first (jmp, as it is too far for
+; bsr), because the change of resolution could write over that copy.
 leave_terminal:
 	speaker_restore
-	move.b (sp)+, _conterm.w
+	lsr.w #8, d7
+	move.b d7, _conterm.w
 	; The resolution TOS started in, if the screen was switched to ST low
 	cmpa.w #-1, a5
 	beq.s .rez_unchanged
