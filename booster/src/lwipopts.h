@@ -190,10 +190,16 @@
 #define LWIP_HTTPD_SSI_MULTIPART 1
 #define LWIP_HTTPD_DYNAMIC_HEADERS 0
 #define LWIP_HTTPD_SUPPORT_POST 1
-#define LWIP_HTTPD_SUPPORT_11_KEEPALIVE 1
+// Off: the web files are sent without a Content-Length, so with keep-alive a
+// browser only knows that one has ended when httpd gives up on the connection.
+// Keep it off while HTTPD_MAX_RETRIES is raised, or that wait grows with it.
+#define LWIP_HTTPD_SUPPORT_11_KEEPALIVE 0
 
 #define LWIP_HTTPD_FS_ASYNC_READ 1
 #define HTTPD_POLL_INTERVAL 1
+// Polls without traffic before httpd closes a connection, one every 500 ms:
+// 20 s. The default of 4 cut off an upload that paused for 2 s.
+#define HTTPD_MAX_RETRIES 40
 #define HTTPD_PRECALCULATED_CHECKSUM 1
 #define HTTPD_USE_MEM_POOL 1
 
