@@ -37,6 +37,7 @@ TRANSTABLE			equ $FA1000	; Translation table for high resolution
 ; other resolution on a colour monitor is switched to ST low while the screen
 ; is shown, and back when the boot continues.
 REZ_ST_LOW			equ 0
+REZ_ST_MEDIUM		equ 1
 REZ_ST_HIGH			equ 2
 REZ_FALCON			equ 3		; A Falcon mode that is not ST compatible (see below)
 REZ_TT_HIGH			equ 6		; Mono monitor: it cannot show ST low
@@ -163,6 +164,7 @@ port_a_or			macro
 ; Switch a TT's speaker back on if TOS had it on. D7 holds port A as TOS left
 ; it, or -1 when this is not a TT.
 speaker_restore		macro
+					swap d7						; Back from the high word
 					tst.w d7
 					bmi.s .\@done				; Not a TT
 					btst #6, d7
@@ -271,7 +273,10 @@ start_rom_code:
 ; We assume the screen memory address is in D0 after the get_screen_base call
 	move.l d0, a6				; Save the screen memory address in A6
 
-; Enable bconin to return shift key status
+; Enable bconin to return shift key status. The setting as TOS left it stays on
+; the stack until leave_terminal: with the bit set, programs get the shift keys'
+; state with every key.
+	move.b _conterm.w, -(sp)
 	or.b #%1000, _conterm.w
 
 ; On a TT, switch the internal speaker off. d7 keeps port A as TOS left it,
@@ -288,6 +293,7 @@ start_rom_code:
 	move.b d0, d7				; Port A as TOS left it
 	port_a_or #YM_TT_SPEAKER_OFF
 .speaker_done:
+	swap d7						; In the high word: send_sync counts in the low one
 
 ; Get the resolution of the screen
 	get_rez
@@ -304,7 +310,10 @@ start_rom_code:
 	get_falcon_mode
 	move.w d0, a4				; Remember the Falcon mode
 	btst #7, d0					; An ST compatible mode: Getrez is right
+	beq.s .rez_falcon
+	cmp.w #REZ_ST_MEDIUM, d3	; ST medium is switched too: back to this very mode
 	bne.s .rez_known
+.rez_falcon:
 	moveq #REZ_FALCON, d3
 .rez_known:
 	move.w d3, d0
@@ -405,15 +414,9 @@ start_rom_code:
 	nop
 
 boot_gem:
-	; If we get here, continue loading GEM
-	; with the TT speaker as TOS had it
-	speaker_restore
-	; in the resolution TOS started in, if the screen was switched to ST low
-	cmpa.w #-1, a5
-	beq.s .rez_unchanged
-	set_rez a5, a4
-.rez_unchanged:
-    rts
+	; If we get here, continue loading GEM. From the cartridge: this copy is right
+	; under the screen, and the change of resolution could write over it
+	jmp leave_terminal
 
 ; Look a cookie up in the jar. d1 is its name. Return its value in d0, or 0
 ; when there is no jar or no such cookie. Clobbers a0.
@@ -439,6 +442,19 @@ find_cookie:
 
 
 end_rom_code:
+	even
+
+; Leave the machine as TOS had it and go on with the boot. Runs in the cartridge.
+leave_terminal:
+	speaker_restore
+	move.b (sp)+, _conterm.w
+	; The resolution TOS started in, if the screen was switched to ST low
+	cmpa.w #-1, a5
+	beq.s .rez_unchanged
+	set_rez a5, a4
+.rez_unchanged:
+	rts
+
 end_pre_auto:
 	even
 	dc.l 0
