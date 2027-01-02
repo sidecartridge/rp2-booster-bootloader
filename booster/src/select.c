@@ -31,6 +31,15 @@ static void __not_in_flash_func(select_wait_for_press_loop)(void) {
   // without the lockout this core fetches from flash while core 0 has XIP
   // disabled, double-faults, and locks up.
   multicore_lockout_victim_init();
+
+  // A button already down when Booster starts is not a press. It is still held
+  // from entering Booster with SELECT, or from the factory reset that restarted
+  // it. Counted as a press, letting go would restart Booster again and holding
+  // on would erase the settings. So wait until it is released.
+  while (!select_is_stable_state(false)) {
+    sleep_ms(SELECT_LOOP_DELAY);
+  }
+
   while (true) {
     DPRINTF("Waiting for SELECT button to be pushed\n");
     while (!select_detectPush()) {
