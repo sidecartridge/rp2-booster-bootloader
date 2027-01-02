@@ -53,7 +53,8 @@ bool select_detectPush();
  *
  * Launches an asynchronous wait for a SELECT button push on the secondary core.
  * Accepts two callbacks: one for short press reset and one for long press
- * reset.
+ * reset. A button that is already down does not count until it is released and
+ * pressed again.
  *
  * @param reset Callback to be invoked on a short button press.
  * @param resetLong Callback to be invoked on a long button press.
